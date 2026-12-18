@@ -12,8 +12,6 @@ type Props = {
 export const OrderItem: React.FC<Props> = ({ order }) => {
   const itemsLabel = order.items?.length === 1 ? 'Item' : 'Items'
 
-  
-
   return (
     <div className="bg-card border px-4 py-2 md:px-6 md:py-4 flex flex-col sm:flex-row gap-12 sm:items-center sm:justify-between">
       <div className="flex flex-col gap-4">
@@ -28,6 +26,20 @@ export const OrderItem: React.FC<Props> = ({ order }) => {
 
           {order.status && <OrderStatus status={order.status} />}
         </div>
+
+        {order.paymentStatus && (
+          <p className="text-xs text-primary/70">
+            Payment:{' '}
+            {order.paymentStatus === 'paid'
+              ? 'Paid'
+              : order.paymentStatus === 'review'
+                ? 'Under review'
+                : 'Pending'}
+            {order.paymentAttemptStatus === 'failed' && order.paymentStatus === 'pending'
+              ? ' - last attempt unsuccessful'
+              : ''}
+          </p>
+        )}
 
         <p className="flex gap-2 text-xs text-primary/80">
           <span>

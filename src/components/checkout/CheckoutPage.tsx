@@ -8,20 +8,102 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { useAuth } from '@/providers/Auth'
-import { useTheme } from '@/providers/Theme'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import React, { Suspense, useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useState } from 'react'
 
 import { AddressItem } from '@/components/addresses/AddressItem'
 import { CreateAddressModal } from '@/components/addresses/CreateAddressModal'
 import { CheckoutAddresses } from '@/components/checkout/CheckoutAddresses'
 import { FormItem } from '@/components/forms/FormItem'
-import { LoadingSpinner } from '@/components/LoadingSpinner'
+import { getBachsCheckoutOrigin } from '@/lib/payments/bachsCheckoutConfig'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Address } from '@/payload-types'
 import { useAddresses, useCart, usePayments } from '@payloadcms/plugin-ecommerce/client/react'
 import { toast } from 'sonner'
+
+type BachsCheckoutEvent = {
+  type: string
+  data: Record<string, unknown>
+}
+
+type BachsOverlay = {
+  Initialize: (options?: { baseUrl?: string }) => void
+  Checkout: {
+    open: (args: {
+      checkoutUrl: string
+      onEvent?: (event: BachsCheckoutEvent) => void
+    }) => Promise<void>
+  }
+}
+
+declare global {
+  interface Window {
+    Bachs?: BachsOverlay
+    __bachsCheckoutOrigin?: string
+  }
+}
+
+const bachsScriptPromises = new Map<string, Promise<BachsOverlay>>()
+
+function loadBachsForCheckout(checkoutURL: string): Promise<BachsOverlay> {
+  const origin = getBachsCheckoutOrigin(checkoutURL)
+  if (!origin) throw new Error('Bachs returned an unsupported checkout URL.')
+  if (window.Bachs && window.__bachsCheckoutOrigin === origin) {
+    return Promise.resolve(window.Bachs)
+  }
+  if (window.Bachs && !window.__bachsCheckoutOrigin) {
+    window.Bachs.Initialize({ baseUrl: origin })
+    window.__bachsCheckoutOrigin = origin
+    return Promise.resolve(window.Bachs)
+  }
+  if (window.Bachs) {
+    return Promise.reject(
+      new Error('Bachs checkout is already initialized for another environment.'),
+    )
+  }
+
+  const existingPromise = bachsScriptPromises.get(origin)
+  if (existingPromise) return existingPromise
+
+  const scriptPromise = new Promise<BachsOverlay>((resolve, reject) => {
+    const script = document.createElement('script')
+    script.src = `${origin}/bachs.js`
+    script.async = true
+    script.onload = () => {
+      if (!window.Bachs) {
+        script.remove()
+        reject(new Error('Secure checkout could not be loaded. Please refresh the page.'))
+        return
+      }
+
+      try {
+        window.Bachs.Initialize({ baseUrl: origin })
+        window.__bachsCheckoutOrigin = origin
+        resolve(window.Bachs)
+      } catch (error) {
+        script.remove()
+        reject(error)
+      }
+    }
+    script.onerror = () => {
+      script.remove()
+      reject(new Error('Secure checkout could not be loaded. Please refresh the page.'))
+    }
+    document.head.appendChild(script)
+  })
+
+  bachsScriptPromises.set(origin, scriptPromise)
+  void scriptPromise.catch(() => bachsScriptPromises.delete(origin))
+  return scriptPromise
+}
+
+type BachsCheckoutData = {
+  checkoutURL?: string
+  orderID: string
+  accessToken?: string
+  alreadyCompleted?: boolean
+}
 
 function isOutOfStockError(error: unknown): boolean {
   if (!(error instanceof Error)) return false
@@ -43,24 +125,25 @@ function isOutOfStockError(error: unknown): boolean {
 }
 
 export const CheckoutPage: React.FC = () => {
-  const { user } = useAuth()
   const router = useRouter()
+  const { user } = useAuth()
   const { cart } = useCart()
   const [error, setError] = useState<null | string>(null)
-  const { theme } = useTheme()
   /**
    * State to manage the email input for guest checkout.
    */
   const [email, setEmail] = useState('')
   const [emailEditable, setEmailEditable] = useState(true)
-  const [paymentData, setPaymentData] = useState<null | Record<string, unknown>>(null)
+  const [checkoutData, setCheckoutData] = useState<BachsCheckoutData | null>(null)
+  const [orderURL, setOrderURL] = useState<string | null>(null)
+  const [checkoutStatusMessage, setCheckoutStatusMessage] = useState<string | null>(null)
   const { initiatePayment } = usePayments()
-  const [isRedirectingToPaystack, setIsRedirectingToPaystack] = useState(false)
+  const [isStartingCheckout, setIsStartingCheckout] = useState(false)
+  const [isCheckoutOpen, setIsCheckoutOpen] = useState(false)
   const { addresses } = useAddresses()
   const [shippingAddress, setShippingAddress] = useState<Partial<Address>>()
   const [billingAddress, setBillingAddress] = useState<Partial<Address>>()
   const [billingAddressSameAsShipping, setBillingAddressSameAsShipping] = useState(true)
-  const [isProcessingPayment, setProcessingPayment] = useState(false)
 
   const cartIsEmpty = !cart || !cart.items || !cart.items.length
 
@@ -90,64 +173,120 @@ export const CheckoutPage: React.FC = () => {
     }
   }, [])
 
-  // As soon as we have an authorization URL back from Paystack, send the
-  // user straight there instead of making them click a second button.
-  useEffect(() => {
-    const authorizationUrl = paymentData?.['authorizationUrl'] as string | undefined
-
-    if (authorizationUrl) {
-      window.location.assign(authorizationUrl)
-    }
-  }, [paymentData])
-
-  const initiatePaymentIntent = useCallback(
-    async (paymentID: string) => {
-      setIsRedirectingToPaystack(true)
-
-      try {
-        const paymentData = (await initiatePayment(paymentID, {
-          additionalData: {
-            ...(email || user?.email ? { customerEmail: email || user?.email } : {}),
-            billingAddress,
-            shippingAddress: billingAddressSameAsShipping ? billingAddress : shippingAddress,
-          },
-        })) as Record<string, unknown>
-
-        if (paymentData) {
-          setPaymentData(paymentData)
-        } else {
-          setIsRedirectingToPaystack(false)
-        }
-      } catch (error) {
-        const errorMessage = isOutOfStockError(error)
-          ? 'One or more items in your cart are out of stock.'
-          : 'An error occurred while initiating payment.'
-
-        setError(errorMessage)
-        toast.error(errorMessage)
-        setIsRedirectingToPaystack(false)
-      }
+  const makeOrderURL = useCallback(
+    (result: BachsCheckoutData) => {
+      const params = new URLSearchParams()
+      const customerEmail = user?.email || email
+      if (customerEmail) params.set('email', customerEmail)
+      if (result.accessToken) params.set('accessToken', result.accessToken)
+      const search = params.toString()
+      return `/orders/${encodeURIComponent(result.orderID)}${search ? `?${search}` : ''}`
     },
-    [
-      billingAddress,
-      billingAddressSameAsShipping,
-      email,
-      initiatePayment,
-      shippingAddress,
-      user?.email,
-    ],
+    [email, user?.email],
   )
 
-  if (cartIsEmpty && isProcessingPayment) {
-    return (
-      <div className="py-12 w-full items-center justify-center">
-        <div className="prose dark:prose-invert text-center max-w-none self-center mb-8">
-          <p>Processing your payment...</p>
-        </div>
-        <LoadingSpinner />
-      </div>
-    )
-  }
+  const openCheckout = useCallback(
+    async (checkout: BachsCheckoutData) => {
+      if (checkout.alreadyCompleted) {
+        setOrderURL(makeOrderURL(checkout))
+        setCheckoutStatusMessage('Payment received. The order status will update when confirmed.')
+        return
+      }
+
+      if (!checkout.checkoutURL) {
+        throw new Error('Secure checkout is unavailable. Please refresh the page and try again.')
+      }
+
+      const bachs = await loadBachsForCheckout(checkout.checkoutURL)
+      setIsCheckoutOpen(true)
+
+      await bachs.Checkout.open({
+        checkoutUrl: checkout.checkoutURL,
+        onEvent: (event) => {
+          if (event.type === 'checkout.ready' || event.type === 'checkout.opened') {
+            setIsCheckoutOpen(true)
+          } else if (event.type === 'checkout.completed') {
+            setCheckoutStatusMessage(
+              'Payment received. Your order will be confirmed by our payment service.',
+            )
+            const orderURL = makeOrderURL(checkout)
+            setOrderURL(orderURL)
+            router.replace(orderURL)
+          } else if (event.type === 'checkout.failed') {
+            setCheckoutStatusMessage(
+              'This payment attempt was unsuccessful. You can try another payment method.',
+            )
+          } else if (event.type === 'checkout.expired') {
+            setCheckoutData(null)
+            setCheckoutStatusMessage('This checkout expired. Start a new checkout to try again.')
+            setIsCheckoutOpen(false)
+          } else if (event.type === 'checkout.closed') {
+            setIsCheckoutOpen(false)
+          } else if (event.type === 'checkout.error') {
+            setError('Secure checkout could not be opened. Please try again.')
+            setIsCheckoutOpen(false)
+          }
+        },
+      })
+    },
+    [makeOrderURL, router],
+  )
+
+  const initiateBachsCheckout = useCallback(async () => {
+    setError(null)
+    setCheckoutStatusMessage(null)
+    setCheckoutData(null)
+    setIsStartingCheckout(true)
+
+    try {
+      const result = (await initiatePayment('bachs', {
+        additionalData: {
+          ...(email || user?.email ? { customerEmail: email || user?.email } : {}),
+          billingAddress,
+          shippingAddress: billingAddressSameAsShipping ? billingAddress : shippingAddress,
+        },
+      })) as Record<string, unknown>
+
+      if (
+        typeof result.orderID !== 'string' ||
+        (result.checkoutURL !== undefined && typeof result.checkoutURL !== 'string') ||
+        (result.accessToken !== undefined && typeof result.accessToken !== 'string') ||
+        (result.alreadyCompleted !== undefined && typeof result.alreadyCompleted !== 'boolean')
+      ) {
+        throw new Error('The payment service returned an invalid checkout response.')
+      }
+
+      const checkout: BachsCheckoutData = {
+        orderID: result.orderID,
+        ...(typeof result.checkoutURL === 'string' ? { checkoutURL: result.checkoutURL } : {}),
+        ...(typeof result.accessToken === 'string' ? { accessToken: result.accessToken } : {}),
+        ...(typeof result.alreadyCompleted === 'boolean'
+          ? { alreadyCompleted: result.alreadyCompleted }
+          : {}),
+      }
+      setCheckoutData(checkout)
+      await openCheckout(checkout)
+    } catch (error) {
+      const errorMessage = isOutOfStockError(error)
+        ? 'One or more items in your cart are out of stock.'
+        : error instanceof Error
+          ? error.message
+          : 'An error occurred while starting checkout.'
+
+      setError(errorMessage)
+      toast.error(errorMessage)
+    } finally {
+      setIsStartingCheckout(false)
+    }
+  }, [
+    billingAddress,
+    billingAddressSameAsShipping,
+    email,
+    initiatePayment,
+    openCheckout,
+    shippingAddress,
+    user?.email,
+  ])
 
   if (cartIsEmpty) {
     return (
@@ -241,7 +380,7 @@ export const CheckoutPage: React.FC = () => {
               actions={
                 <Button
                   variant={'outline'}
-                  disabled={Boolean(paymentData)}
+                  disabled={Boolean(checkoutData)}
                   className="rounded-none"
                   onClick={(e) => {
                     e.preventDefault()
@@ -271,7 +410,7 @@ export const CheckoutPage: React.FC = () => {
             id="shippingTheSameAsBilling"
             checked={billingAddressSameAsShipping}
             className="rounded-none group-hover:cursor-pointer"
-            disabled={Boolean(paymentData || (!user && (!email || Boolean(emailEditable))))}
+            disabled={Boolean(checkoutData || (!user && (!email || Boolean(emailEditable))))}
             onCheckedChange={(state) => {
               setBillingAddressSameAsShipping(state as boolean)
             }}
@@ -289,7 +428,7 @@ export const CheckoutPage: React.FC = () => {
                   actions={
                     <Button
                       variant={'outline'}
-                      disabled={Boolean(paymentData)}
+                      disabled={Boolean(checkoutData)}
                       onClick={(e) => {
                         e.preventDefault()
                         setShippingAddress(undefined)
@@ -319,15 +458,15 @@ export const CheckoutPage: React.FC = () => {
           </>
         )}
 
-        {!paymentData && (
+        {!orderURL && (
           <TooltipProvider>
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
-                  disabled={!canGoToPayment || isRedirectingToPaystack}
+                  disabled={!canGoToPayment || isStartingCheckout || isCheckoutOpen}
                   onClick={(e) => {
                     e.preventDefault()
-                    void initiatePaymentIntent('paystack')
+                    void initiateBachsCheckout()
                   }}
                   className="self-start group relative isolate overflow-hidden rounded-none border-primary-foreground bg-primary-foreground py-5 font-medium tracking-widest text-white transition-colors duration-300 ease-out hover:text-black"
                 >
@@ -335,54 +474,37 @@ export const CheckoutPage: React.FC = () => {
                     aria-hidden
                     className="absolute inset-0 -z-10 origin-bottom scale-y-0 bg-primary transition-transform duration-300 ease-out group-hover:scale-y-100"
                   />
-                  {isRedirectingToPaystack ? 'Processing payment' : 'Go to payment'}
+                  {isStartingCheckout
+                    ? 'Preparing checkout'
+                    : checkoutData
+                      ? 'Continue to payment'
+                      : 'Pay with Bachs'}
                 </Button>
               </TooltipTrigger>
               <TooltipContent>
-                <p>You'll be redirected to Paystack to complete your payment securely.</p>
+                <p>Bachs secure checkout opens in an overlay on this page.</p>
               </TooltipContent>
             </Tooltip>
           </TooltipProvider>
         )}
 
-        {!paymentData?.['clientSecret'] && error && (
+        {error && (
           <div className="my-8">
             <Message error={error} />
-
-            <Button
-              onClick={(e) => {
-                e.preventDefault()
-                router.refresh()
-              }}
-              variant="default"
-            >
-              Try again
-            </Button>
           </div>
         )}
 
-        <Suspense fallback={<React.Fragment />}>
-          {/* @ts-ignore */}
-          {isRedirectingToPaystack && paymentData?.['authorizationUrl'] && (
-            <div className="pb-16">
-              <div className="flex flex-col gap-4 items-start">
-                <p className="text-sm text-primary/70">
-                  Redirecting you to Paystack to complete your payment securely…
-                </p>
-                {/* <Button
-                  variant="ghost"
-                  className="self-start"
-                  onClick={() => {
-                    setPaymentData(null)
-                    setIsRedirectingToPaystack(false)
-                  }}
-                >
-                  Cancel payment
-                </Button> */}
-              </div>
-            </div>
-          )}
-        </Suspense>
+        {checkoutStatusMessage && <p role="status">{checkoutStatusMessage}</p>}
+        {orderURL && (
+          <Button asChild variant="outline" className="self-start rounded-none">
+            <Link href={orderURL}>View order status</Link>
+          </Button>
+        )}
+        {checkoutData && !orderURL && (
+          <Button asChild variant="outline" className="self-start rounded-none">
+            <Link href={makeOrderURL(checkoutData)}>View order status</Link>
+          </Button>
+        )}
       </div>
 
       {!cartIsEmpty && (

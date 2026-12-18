@@ -22,6 +22,7 @@
     "test:int": "cross-env NODE_OPTIONS=--no-deprecation vitest run --config ./vitest.config.mts"
   },
   "dependencies": {
+    "@bachs/sdk": "^2.0.0",
     "@payloadcms/admin-bar": "3.88.0",
     "@payloadcms/db-mongodb": "3.88.0",
     "@payloadcms/email-nodemailer": "3.88.0",
@@ -107,7 +108,7 @@
     "vitest": "4.0.18"
   },
   "engines": {
-    "node": "^18.20.2 || >=20.9.0"
+    "node": ">=22.0.0"
   },
   "pnpm": {
     "onlyBuiltDependencies": [

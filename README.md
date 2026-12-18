@@ -24,7 +24,7 @@ Core features:
 - [Carts](#carts)
 - [Guest checkout](#guests)
 - [Orders & Transactions](#orders-and-transactions)
-- [Paystack Payments](#paystack-payments)
+- [Bachs Payments](#bachs-payments)
 - [Currencies](#currencies)
 - [Automated Tests](#tests)
 
@@ -201,36 +201,35 @@ This email verification flow prevents unauthorized access to order details. The 
 
 By default the template ships with support only for USD however you can change the supported currencies via the [plugin configuration](https://payloadcms.com/docs/ecommerce/plugin#currencies). You will need to ensure that the supported currencies in Payload are also configured in your Payment platforms.
 
-## Paystack Payments
+## Bachs Payments
 
-Checkout uses Paystack. Configure the existing Payload variables `DATABASE_URL` and `PAYLOAD_SECRET`, plus `PAYSTACK_SECRET_KEY`, `NEXT_PUBLIC_SERVER_URL`, `RESEND_API_KEY`, `ADMIN_EMAIL`, and `PAYLOAD_JOBS_TOKEN` in the deployment environment. `ADMIN_EMAIL` is required for the admin notification; the customer receipt is sent separately. Keep the Paystack secret and jobs token server-only.
+Checkout uses Bachs' overlay checkout. The server reprices each cart from the Payload product and variant records, creates a Bachs checkout session, and opens the returned URL in the overlay. The browser validates the returned Bachs checkout origin and loads the matching sandbox or live overlay script automatically. Set `BACHS_API_KEY` to an `sk_sandbox_` key while testing and `BACHS_WEBHOOK_SECRET` to the signing secret for the configured webhook. Also configure `DATABASE_URL`, `PAYLOAD_SECRET`, `NEXT_PUBLIC_SERVER_URL`, `RESEND_API_KEY`, `ADMIN_EMAIL`, and `PAYLOAD_JOBS_TOKEN`. `ADMIN_EMAIL` is required for the admin notification; the customer receipt is sent separately. Keep both Bachs secrets and the jobs token server-only. The Bachs Node SDK requires Node.js 22 or later.
 
-Set the Paystack webhook URL in the Paystack dashboard to either endpoint below:
+The store supports its existing NGN and USD price fields, which Payload stores in minor units (for example, `2900` means `$29.00`). Bachs checkout converts that server-calculated integer total to a decimal amount string (`"29.00"`) without scaling it again. It uses raw `pricing` because local variants and currency prices do not map to Bachs catalog product IDs. If a shopper changes the cart while a session is open, a new checkout is created for the updated cart. Bachs does not expose checkout-session cancellation in the current SDK, so the old session may still be payable; if it completes, it is processed against its original order snapshot and cannot clear the new cart. Enable the payment corridors and currencies your Bachs account supports before testing.
+
+Register this webhook URL in the Bachs Developer Portal:
 
 ```text
-https://<your-store-domain>/api/payments/paystack/webhooks
-https://<your-store-domain>/api/paystack/webhooks
+https://<your-store-domain>/api/payments/bachs/webhooks
 ```
 
-Paystack signs the raw webhook body using the secret key; the endpoint rejects unsigned or invalid events and independently verifies successful charges with Paystack before finalizing an order. A browser callback uses the same verification/finalization path, so the webhook can complete an order even if the customer closes the tab.
-
-Webhook and browser finalization are serialized with a short-lived per-payment lock. MongoDB transient write conflicts are retried a bounded number of times; if finalization still fails, Paystack can retry the webhook and the customer can safely retry the confirmation page.
-
-Enable the `charge.success` and `charge.failed` events for this webhook in the Paystack dashboard.
+Subscribe to `checkout.completed`, `collection.succeeded`, `collection.failed`, and `checkout.expired`. Webhooks are signature-verified against the raw body; successful sessions are fetched from Bachs and checked against the order reference, expected amount, and currency. Event persistence, order payment state, inventory updates, cart completion, and the receipt job are committed in one database transaction. Configure MongoDB as a replica set so webhook processing can use transactions. Browser overlay events only update the checkout UI; they never fulfill an order.
 
 Order receipt and admin notification emails are queued using Payload Jobs. Run a worker/cron at least once per minute against `GET /api/payload-jobs/run?limit=10`, sending `Authorization: Bearer <PAYLOAD_JOBS_TOKEN>`. The endpoint is denied unless the token matches. The job queue must be actively run in production; queued emails remain pending otherwise. Payload's built-in `autoRun` is intentionally not used because it is unsuitable for serverless deployments.
 
-Use a MongoDB replica set in production so order creation, transaction updates, cart marking, and inventory changes participate in database transactions. No explicit data migration is required: MongoDB creates the Payload jobs collection and the added order/transaction fields from the config; run `pnpm generate:types` after schema changes.
+An uncertain checkout-session write is kept in a reconciliation-required state and cannot be retried as a new checkout automatically. Check the Bachs dashboard before manually resolving it; do not generate a new idempotency key for the same uncertain operation.
 
 ### Sandbox checkout checklist
 
-1. Configure Paystack test keys, the public store URL, Resend, admin email, and the jobs worker token.
-2. Set the Paystack test webhook to the URL above and confirm it is reachable over HTTPS.
-3. Place a guest and a signed-in test order; complete a successful Paystack test payment.
-4. Confirm the webhook finalizes the order when the callback page is not opened.
-5. Retry the webhook and callback; confirm one order, one inventory deduction per item, and no repeated receipt/admin email.
-6. Confirm pending, failed, amount-mismatch, and invalid-signature cases never mark an order paid.
+1. Configure Bachs sandbox keys, Resend, admin email, and the jobs worker token.
+2. Register the webhook URL above in the sandbox and select the listed events.
+3. Place a guest and a signed-in test order; complete an overlay checkout with a sandbox payment method.
+4. Confirm the webhook marks the order paid even if the overlay is closed before the webhook arrives.
+5. Redeliver webhook events; confirm one inventory deduction per item and no repeated receipt/admin email.
+6. Confirm failed payment attempts remain pending, invalid signatures are rejected, and amount mismatches are held for review.
 7. Stop the jobs worker temporarily, complete a payment, then restart it and confirm queued email delivery and retry behavior.
+
+No product or webhook setup is shared between sandbox and production. Before launch, create a live API key, set the production webhook secret, verify the enabled payment corridors, and perform an authorized production readiness review.
 
 ## Tests
 
@@ -282,7 +281,7 @@ Core features:
 - SEO
 - Search
 - Live preview
-- Paystack payments
+- Bachs overlay checkout
 
 ### Cache
 

@@ -34,7 +34,7 @@ export const LogoutPage: React.FC = () => {
             What would you like to do next?
             <Fragment>
               {' '}
-              <Link href="/search">Click here</Link>
+              <Link href="/shop/new">Click here</Link>
               {` to shop.`}
             </Fragment>
             {` To log back in, `}

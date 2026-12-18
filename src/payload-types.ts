@@ -77,6 +77,7 @@ export interface Config {
     posts: Post;
     categories: Category;
     media: Media;
+    'bachs-webhook-events': BachsWebhookEvent;
     forms: Form;
     'form-submissions': FormSubmission;
     addresses: Address;
@@ -112,6 +113,7 @@ export interface Config {
     posts: PostsSelect<false> | PostsSelect<true>;
     categories: CategoriesSelect<false> | CategoriesSelect<true>;
     media: MediaSelect<false> | MediaSelect<true>;
+    'bachs-webhook-events': BachsWebhookEventsSelect<false> | BachsWebhookEventsSelect<true>;
     forms: FormsSelect<false> | FormsSelect<true>;
     'form-submissions': FormSubmissionsSelect<false> | FormSubmissionsSelect<true>;
     addresses: AddressesSelect<false> | AddressesSelect<true>;
@@ -269,7 +271,12 @@ export interface Order {
   amount?: number | null;
   currency?: ('NGN' | 'USD') | null;
   accessToken?: string | null;
-  paystackReference?: string | null;
+  paymentStatus?: ('pending' | 'paid' | 'review') | null;
+  paymentAttemptStatus?: ('failed' | 'expired') | null;
+  bachsReference?: string | null;
+  bachsCheckoutId?: string | null;
+  bachsLastEventCreatedAt?: string | null;
+  bachsReviewReason?: string | null;
   receiptEmailSentAt?: string | null;
   adminNotificationSentAt?: string | null;
   updatedAt: string;
@@ -984,10 +991,16 @@ export interface Transaction {
         id?: string | null;
       }[]
     | null;
-  paymentMethod?: 'paystack' | null;
-  paystack?: {
+  paymentMethod?: 'bachs' | null;
+  bachs?: {
     reference?: string | null;
-    status?: string | null;
+    checkoutId?: string | null;
+    checkoutUrl?: string | null;
+    idempotencyKey?: string | null;
+    checkoutStatus?: string | null;
+    attemptStatus?: string | null;
+    cartSnapshotHash?: string | null;
+    lastEventCreatedAt?: string | null;
   };
   billingAddress?: {
     title?: string | null;
@@ -1022,8 +1035,6 @@ export interface Transaction {
     country?: string | null;
     phone?: string | null;
   };
-  finalizationLock?: string | null;
-  finalizationLockUntil?: string | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -1047,6 +1058,7 @@ export interface Cart {
   status?: ('active' | 'purchased' | 'abandoned') | null;
   subtotal?: number | null;
   currency?: ('NGN' | 'USD') | null;
+  activeBachsTransaction?: string | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -1161,6 +1173,19 @@ export interface Post {
   updatedAt: string;
   createdAt: string;
   _status?: ('draft' | 'published') | null;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "bachs-webhook-events".
+ */
+export interface BachsWebhookEvent {
+  id: string;
+  eventID: string;
+  eventType: string;
+  checkoutID?: string | null;
+  orderID?: string | null;
+  updatedAt: string;
+  createdAt: string;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
@@ -1318,6 +1343,10 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'media';
         value: string | Media;
+      } | null)
+    | ({
+        relationTo: 'bachs-webhook-events';
+        value: string | BachsWebhookEvent;
       } | null)
     | ({
         relationTo: 'forms';
@@ -1708,6 +1737,18 @@ export interface MediaSelect<T extends boolean = true> {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "bachs-webhook-events_select".
+ */
+export interface BachsWebhookEventsSelect<T extends boolean = true> {
+  eventID?: T;
+  eventType?: T;
+  checkoutID?: T;
+  orderID?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "forms_select".
  */
 export interface FormsSelect<T extends boolean = true> {
@@ -1986,6 +2027,7 @@ export interface CartsSelect<T extends boolean = true> {
   status?: T;
   subtotal?: T;
   currency?: T;
+  activeBachsTransaction?: T;
   updatedAt?: T;
   createdAt?: T;
 }
@@ -2026,7 +2068,12 @@ export interface OrdersSelect<T extends boolean = true> {
   amount?: T;
   currency?: T;
   accessToken?: T;
-  paystackReference?: T;
+  paymentStatus?: T;
+  paymentAttemptStatus?: T;
+  bachsReference?: T;
+  bachsCheckoutId?: T;
+  bachsLastEventCreatedAt?: T;
+  bachsReviewReason?: T;
   receiptEmailSentAt?: T;
   adminNotificationSentAt?: T;
   updatedAt?: T;
@@ -2048,11 +2095,17 @@ export interface TransactionsSelect<T extends boolean = true> {
         id?: T;
       };
   paymentMethod?: T;
-  paystack?:
+  bachs?:
     | T
     | {
         reference?: T;
-        status?: T;
+        checkoutId?: T;
+        checkoutUrl?: T;
+        idempotencyKey?: T;
+        checkoutStatus?: T;
+        attemptStatus?: T;
+        cartSnapshotHash?: T;
+        lastEventCreatedAt?: T;
       };
   billingAddress?:
     | T
@@ -2091,8 +2144,6 @@ export interface TransactionsSelect<T extends boolean = true> {
         country?: T;
         phone?: T;
       };
-  finalizationLock?: T;
-  finalizationLockUntil?: T;
   updatedAt?: T;
   createdAt?: T;
 }

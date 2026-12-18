@@ -25,6 +25,7 @@ const collections: CollectionSlug[] = [
   'transactions',
   'addresses',
   'orders',
+  'bachs-webhook-events',
 ]
 
 const categories = ['Accessories', 'T-Shirts', 'Hats']
@@ -358,10 +359,10 @@ export const seed = async ({
     data: {
       currency: 'USD',
       customer: customer.id,
-      paymentMethod: 'paystack',
-      paystack: {
-        reference: '123',
-        status: 'pending',
+      paymentMethod: 'bachs',
+      bachs: {
+        reference: 'seed-pending',
+        checkoutStatus: 'creating',
       },
       status: 'pending',
       billingAddress: baseAddressUSData,
@@ -373,10 +374,10 @@ export const seed = async ({
     data: {
       currency: 'USD',
       customer: customer.id,
-      paymentMethod: 'paystack',
-      paystack: {
-        reference: '123',
-        status: 'succeeded',
+      paymentMethod: 'bachs',
+      bachs: {
+        reference: 'seed-completed',
+        checkoutStatus: 'completed',
       },
       status: 'succeeded',
       billingAddress: baseAddressUSData,
@@ -475,6 +476,7 @@ export const seed = async ({
         },
       ],
       status: 'completed',
+      paymentStatus: 'paid',
       transactions: [succeededTransaction.id],
     },
   })
@@ -499,6 +501,7 @@ export const seed = async ({
         },
       ],
       status: 'processing',
+      paymentStatus: 'paid',
       transactions: [succeededTransaction.id],
     },
   })
