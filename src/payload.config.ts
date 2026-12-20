@@ -17,12 +17,13 @@ import { buildConfig } from 'payload'
 import { fileURLToPath } from 'url'
 
 import { Categories } from '@/collections/Categories'
+import { BachsWebhookEvents } from '@/collections/BachsWebhookEvents'
 import { Media } from '@/collections/Media'
 import { Pages } from '@/collections/Pages'
 import { Users } from '@/collections/Users'
 import { Footer } from '@/globals/Footer'
 import { Header } from '@/globals/Header'
-import { handlePaystackWebhook, plugins } from './plugins'
+import { plugins } from './plugins'
 import { Posts } from './collections/Post'
 import { sendOrderEmailsTask } from './jobs/sendOrderEmails'
 
@@ -62,7 +63,7 @@ export default buildConfig({
   serverURL: process.env.NEXT_PUBLIC_SERVER_URL || 'http://localhost:3000',
   cors: [process.env.NEXT_PUBLIC_SERVER_URL || 'http://localhost:3000'],
   csrf: [process.env.NEXT_PUBLIC_SERVER_URL || 'http://localhost:3000'],
-  collections: [Users, Pages, Posts, Categories, Media],
+  collections: [Users, Pages, Posts, Categories, Media, BachsWebhookEvents],
   db: mongooseAdapter({
     allowIDOnCreate: true,
     url: process.env.DATABASE_URL || '',
@@ -107,13 +108,6 @@ export default buildConfig({
     defaultFromName: 'Stereo Luxury',
     apiKey: process.env.RESEND_API_KEY || '',
   }),
-  endpoints: [
-    {
-      method: 'post',
-      path: '/paystack/webhooks',
-      handler: handlePaystackWebhook,
-    },
-  ],
   globals: [Header, Footer],
   jobs: {
     enableConcurrencyControl: true,

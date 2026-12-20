@@ -1,6 +1,6 @@
 import type { TaskConfig } from 'payload'
 
-import { sendOrderEmails } from '@/lib/payments/paystack'
+import { sendOrderEmails } from '@/lib/payments/orderEmails'
 
 type SendOrderEmailsTask = {
   input: {

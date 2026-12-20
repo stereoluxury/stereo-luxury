@@ -94,9 +94,57 @@ export const OrdersCollection: CollectionOverride = ({ defaultCollection }) => {
         },
       },
       {
-        name: 'paystackReference',
+        name: 'paymentStatus',
+        type: 'select',
+        options: [
+          { label: 'Pending', value: 'pending' },
+          { label: 'Paid', value: 'paid' },
+          { label: 'Needs review', value: 'review' },
+        ],
+        defaultValue: 'pending',
+        admin: {
+          position: 'sidebar',
+          readOnly: true,
+        },
+      },
+      {
+        name: 'paymentAttemptStatus',
+        type: 'select',
+        options: [
+          { label: 'Failed', value: 'failed' },
+          { label: 'Expired', value: 'expired' },
+        ],
+        admin: {
+          position: 'sidebar',
+          readOnly: true,
+        },
+      },
+      {
+        name: 'bachsReference',
         type: 'text',
         index: true,
+        admin: {
+          position: 'sidebar',
+          readOnly: true,
+        },
+      },
+      {
+        name: 'bachsCheckoutId',
+        type: 'text',
+        index: true,
+        admin: {
+          position: 'sidebar',
+          readOnly: true,
+        },
+      },
+      {
+        name: 'bachsLastEventCreatedAt',
+        type: 'date',
+        admin: { hidden: true },
+      },
+      {
+        name: 'bachsReviewReason',
+        type: 'text',
         admin: {
           position: 'sidebar',
           readOnly: true,

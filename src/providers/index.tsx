@@ -41,9 +41,9 @@ export const Providers: React.FC<{
             currenciesConfig={currenciesConfig}
             paymentMethods={[
               {
-                name: 'paystack',
-                label: 'Paystack',
-                confirmOrder: true,
+                name: 'bachs',
+                label: 'Bachs',
+                confirmOrder: false,
                 initiatePayment: true,
               },
             ]}

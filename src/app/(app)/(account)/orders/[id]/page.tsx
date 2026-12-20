@@ -80,6 +80,8 @@ export default async function Order({ params, searchParams }: PageProps) {
         customerEmail: true,
         customer: true,
         status: true,
+        paymentStatus: true,
+        paymentAttemptStatus: true,
         createdAt: true,
         updatedAt: true,
         shippingAddress: true,
@@ -167,6 +169,29 @@ export default async function Order({ params, searchParams }: PageProps) {
             <div className="grow max-w-1/3">
               <p className="font-archivo uppercase text-primary/50 mb-1 text-sm">Status</p>
               <OrderStatus className="text-sm" status={order.status} />
+            </div>
+          )}
+
+          {order.paymentStatus && (
+            <div className="grow max-w-1/3">
+              <p className="font-archivo uppercase text-primary/50 mb-1 text-sm">Payment</p>
+              <p className="text-sm">
+                {order.paymentStatus === 'paid'
+                  ? 'Paid'
+                  : order.paymentStatus === 'review'
+                    ? 'Under review'
+                    : 'Pending'}
+              </p>
+              {order.paymentAttemptStatus === 'failed' && order.paymentStatus === 'pending' && (
+                <p className="mt-1 text-xs normal-case">
+                  The last payment attempt was unsuccessful. Your order is still pending.
+                </p>
+              )}
+              {order.paymentAttemptStatus === 'expired' && order.paymentStatus === 'pending' && (
+                <p className="mt-1 text-xs normal-case">
+                  This checkout expired. A pending transfer may still complete.
+                </p>
+              )}
             </div>
           )}
         </div>
